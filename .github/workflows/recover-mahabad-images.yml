@@ -1,0 +1,69 @@
+name: Recover Mahabad project images
+
+on:
+  push:
+    branches:
+      - website-editorial-redesign
+    paths:
+      - .github/workflows/recover-mahabad-images.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  recover-images:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out preview branch
+        uses: actions/checkout@v4
+        with:
+          ref: website-editorial-redesign
+          fetch-depth: 0
+
+      - name: Download and verify the eight original images from the earlier Netlify deploy
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEST="assets/images/mahabad-clock-tower"
+          mkdir -p "$DEST"
+          PRIMARY="https://6b365b9131ac843111505d04--transparent-cube-studio.netlify.app"
+          FALLBACK="https://agent-6b365b0e774db508e--transparent-cube-studio.netlify.app"
+          files=(
+            "01-cover-snow-night.webp"
+            "02-evening-main-view.jpg"
+            "03-colour-glass-arch.webp"
+            "04-night-rain-view.jpg"
+            "05-architectural-sketch-perspective.webp"
+            "06-architectural-sketch-elevation.webp"
+            "07-presentation-board.webp"
+            "08-urban-approach-study.webp"
+          )
+          for name in "${files[@]}"; do
+            path="/assets/images/mahabad-clock-tower/$name"
+            if ! curl --fail --location --silent --show-error "$PRIMARY$path" --output "$DEST/$name"; then
+              echo "Primary deploy URL failed for $name; trying the stable agent alias."
+              curl --fail --location --silent --show-error "$FALLBACK$path" --output "$DEST/$name"
+            fi
+            description="$(file --brief "$DEST/$name")"
+            case "$name" in
+              *.webp) [[ "$description" == *"Web/P image"* ]] ;;
+              *.jpg)  [[ "$description" == *"JPEG image data"* ]] ;;
+            esac || { echo "Downloaded content is not a valid image: $name ($description)"; exit 1; }
+            test "$(wc -c < "$DEST/$name")" -gt 10000
+            echo "Verified $name: $(wc -c < "$DEST/$name") bytes"
+          done
+
+      - name: Commit recovered images to the preview branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/images/mahabad-clock-tower/
+          if git diff --cached --quiet; then
+            echo "All image assets are already present; no commit is needed."
+            exit 0
+          fi
+          git commit -m "Restore Mahabad Clock Tower image assets"
+          git push origin HEAD:website-editorial-redesign
