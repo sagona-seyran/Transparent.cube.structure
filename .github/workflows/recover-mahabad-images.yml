@@ -21,14 +21,19 @@ jobs:
           ref: website-editorial-redesign
           fetch-depth: 0
 
-      - name: Download and verify the eight original images from the earlier Netlify deploy
+      - name: Download the original Dropbox archive and restore its eight images
         shell: bash
         run: |
           set -euo pipefail
           DEST="assets/images/mahabad-clock-tower"
+          TMP="$(mktemp -d)"
+          ARCHIVE="$TMP/mahabad-clock-tower-assets.zip"
           mkdir -p "$DEST"
-          PRIMARY="https://6b365b9131ac843111505d04--transparent-cube-studio.netlify.app"
-          FALLBACK="https://agent-6b365b0e774db508e--transparent-cube-studio.netlify.app"
+          SHARE_URL='https://www.dropbox.com/scl/fi/vaesl28fjdpmoxz412fap/mahabad-clock-tower-assets.zip?rlkey=xtkabrhirggxspuogwtsza1wc&dl=1'
+          curl --fail --location --retry 3 --silent --show-error "$SHARE_URL" --output "$ARCHIVE"
+          file "$ARCHIVE"
+          unzip -t "$ARCHIVE"
+          unzip -q "$ARCHIVE" -d "$TMP/extracted"
           files=(
             "01-cover-snow-night.webp"
             "02-evening-main-view.jpg"
@@ -40,18 +45,16 @@ jobs:
             "08-urban-approach-study.webp"
           )
           for name in "${files[@]}"; do
-            path="/assets/images/mahabad-clock-tower/$name"
-            if ! curl --fail --location --silent --show-error "$PRIMARY$path" --output "$DEST/$name"; then
-              echo "Primary deploy URL failed for $name; trying the stable agent alias."
-              curl --fail --location --silent --show-error "$FALLBACK$path" --output "$DEST/$name"
-            fi
+            source_file="$(find "$TMP/extracted" -type f -name "$name" -print -quit)"
+            test -n "$source_file" || { echo "Missing expected image in Dropbox archive: $name"; exit 1; }
+            cp "$source_file" "$DEST/$name"
             description="$(file --brief "$DEST/$name")"
             case "$name" in
               *.webp) [[ "$description" == *"Web/P image"* ]] ;;
               *.jpg)  [[ "$description" == *"JPEG image data"* ]] ;;
-            esac || { echo "Downloaded content is not a valid image: $name ($description)"; exit 1; }
+            esac || { echo "Invalid image data: $name ($description)"; exit 1; }
             test "$(wc -c < "$DEST/$name")" -gt 10000
-            echo "Verified $name: $(wc -c < "$DEST/$name") bytes"
+            echo "Restored $name: $(wc -c < "$DEST/$name") bytes"
           done
 
       - name: Commit recovered images to the preview branch
